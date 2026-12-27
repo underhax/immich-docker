@@ -16,6 +16,8 @@ const (
 	mimallocDelayEnv    = "MIMALLOC_PURGE_DELAY"
 	cpuCoresEnv         = "CPU_CORES"
 	uvThreadpoolSizeEnv = "UV_THREADPOOL_SIZE"
+	nodeVersionEnv      = "NODE_VERSION"
+	nodeVersionPath     = "/build/node-version"
 
 	mimallocAmd64Path = "/usr/lib/x86_64-linux-gnu/libmimalloc.so.3"
 	mimallocArm64Path = "/usr/lib/aarch64-linux-gnu/libmimalloc.so.3"
@@ -246,6 +248,16 @@ func mimallocPathForArch(goarch string) string {
 	}
 }
 
+func configureNodeVersion(store *envStore) {
+	data, err := readFile(nodeVersionPath)
+	if err != nil {
+		return
+	}
+	if ver := strings.TrimSpace(string(data)); ver != "" {
+		store.set(nodeVersionEnv, ver)
+	}
+}
+
 func configureMimalloc(store *envStore, goarch string) {
 	for _, key := range unsafeRuntimeEnvVars {
 		store.delete(key)
@@ -275,6 +287,7 @@ func PrepareEnvironment(baseEnv []string, goarch string) ([]string, error) {
 	}
 
 	configureMimalloc(store, goarch)
+	configureNodeVersion(store)
 	for _, kv := range pinnedRuntimeEnvVars {
 		store.set(kv.key, kv.val)
 	}

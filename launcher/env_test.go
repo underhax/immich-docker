@@ -131,9 +131,13 @@ func TestPrepareEnvironment(t *testing.T) {
 				"SSL_CERT_FILE=/tmp/evil.crt",
 				"HOME=/root",
 				"NODE_ENV=development",
+				"NODE_VERSION=spoofed",
 				"KEEP=1",
 			},
-			files:  map[string]string{"/run/secrets/db_password": "fake-password\r\n"},
+			files: map[string]string{
+				"/run/secrets/db_password": "fake-password\r\n",
+				nodeVersionPath:            "26.15.1\n",
+			},
 			exists: []string{mimallocAmd64Path},
 			wantItems: []string{
 				"DB_PASSWORD=fake-password",
@@ -143,6 +147,7 @@ func TestPrepareEnvironment(t *testing.T) {
 				"PATH=/usr/local/bin:/usr/bin",
 				"HOME=/tmp",
 				"NODE_ENV=production",
+				"NODE_VERSION=26.15.1",
 				"MAGICK_CONFIGURE_PATH=/etc/ImageMagick",
 				"SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt",
 			},
@@ -157,6 +162,7 @@ func TestPrepareEnvironment(t *testing.T) {
 				"PERL5LIB=/tmp/perl",
 				"PERLLIB=/tmp/perl",
 				"NODE_OPTIONS=--inspect",
+				"NODE_VERSION=spoofed",
 				"OPENSSL_CONF=/tmp/openssl.cnf",
 				"MAGICK_CODER_MODULE_PATH=/tmp/coders",
 				"GIO_EXTRA_MODULES=/tmp/gio",
@@ -192,7 +198,8 @@ func TestPrepareEnvironment(t *testing.T) {
 		{
 			name:     "omits_uv_threadpool_for_four_or_fewer_cores",
 			baseEnv:  []string{"CPU_CORES=4"},
-			wantGone: []string{"UV_THREADPOOL_SIZE=4"},
+			files:    map[string]string{nodeVersionPath: "   \n"},
+			wantGone: []string{"UV_THREADPOOL_SIZE=4", "NODE_VERSION="},
 		},
 		{
 			name:    "missing_secret_file_returns_error",

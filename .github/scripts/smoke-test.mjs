@@ -36,6 +36,7 @@ const requiredFiles = [
   '/etc/nsswitch.conf',
   '/etc/ImageMagick/policy.xml',
   '/build/build-lock.json',
+  '/build/node-version',
   '/build/geodata/ne_10m_admin_0_countries.geojson',
   '/build/www/index.html',
   '/usr/src/app/server/dist/main.js',
@@ -82,6 +83,14 @@ check('build-lock:versions', () => {
     if (!item?.version) {
       throw new Error(`Missing version entry for ${name} in build-lock.json`);
     }
+  }
+});
+
+check('build:node-version', () => {
+  const version = fs.readFileSync('/build/node-version', 'utf8').trim();
+  const expected = process.version.replace(/^v/, '');
+  if (version !== expected) {
+    throw new Error(`Expected node version ${expected}, got ${version}`);
   }
 });
 
