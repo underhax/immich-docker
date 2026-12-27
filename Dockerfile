@@ -55,8 +55,6 @@ RUN set -eu && \
     cp -a /build/geodata /out/build/geodata && \
     cp -a /build/www /out/build/www && \
     cp -a /build/plugins /out/build/plugins && \
-    NODE_VER="${NODE_VERSION:-$(/usr/local/bin/node --version)}" && \
-    printf '%s\n' "${NODE_VER#v}" > /out/build/node-version && \
     cp -L /usr/local/bin/node /out/usr/local/bin/node && \
     ln -s /usr/local/bin/node /out/usr/local/bin/nodejs && \
     mkdir -p /out/usr/lib/jellyfin-ffmpeg && \
@@ -214,7 +212,6 @@ RUN set -eu && \
       test -x "${bin}"; \
     done && \
     test -f /out/build/build-lock.json && \
-    test -s /out/build/node-version && \
     test -f /out/etc/ImageMagick/policy.xml && \
     test -f /out/etc/ld.so.cache && \
     test -f /out/usr/src/app/server/dist/main.js && \
