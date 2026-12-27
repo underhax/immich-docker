@@ -1,0 +1,16 @@
+*.out
+coverage.*
+coverage/
+.bashunit/
+
+.env
+
+*.md
+!README.md
+!.github/**/*.md
+
+cache/
+postgres/
+secrets/
+storage/
+syncthing/

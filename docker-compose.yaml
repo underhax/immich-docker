@@ -1,0 +1,289 @@
+name: immich
+
+services:
+  postgres:
+    image: tensorchord/vchord-postgres:${POSTGRES_VERSION:-pg18-v1.1.1}
+    container_name: immich-postgres
+    hostname: immich-postgres
+    restart: always
+    stop_grace_period: 60s
+    network_mode: "none"
+    user: "${APP_UID}:${APP_GID}"
+    read_only: true
+    ipc: private
+    shm_size: 128m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add: []
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 768M
+          pids: 100
+    mem_reservation: 256M
+    ulimits:
+      nofile:
+        soft: 1024
+        hard: 2048
+    environment:
+      POSTGRES_DB_FILE: /run/secrets/db_name
+      POSTGRES_USER_FILE: /run/secrets/db_user
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+      POSTGRES_INITDB_ARGS: "--data-checksums --auth-local=scram-sha-256 --auth-host=scram-sha-256"
+    secrets:
+      - db_name
+      - db_user
+      - db_password
+    command:
+      - "postgres"
+      - "-c"
+      - "unix_socket_directories=/var/run/postgresql"
+      - "-c"
+      - "unix_socket_permissions=0700"
+      - "-c"
+      - "listen_addresses="
+      - "-c"
+      - "shared_preload_libraries=vchord.so"
+      - "-c"
+      - "shared_buffers=256MB"
+      - "-c"
+      - "effective_cache_size=512MB"
+      - "-c"
+      - "work_mem=8MB"
+      - "-c"
+      - "maintenance_work_mem=128MB"
+      - "-c"
+      - "max_wal_size=1GB"
+      - "-c"
+      - "min_wal_size=128MB"
+      - "-c"
+      - "wal_compression=zstd"
+      - "-c"
+      - "checkpoint_completion_target=0.9"
+      - "-c"
+      - "random_page_cost=1.1"
+      - "-c"
+      - "effective_io_concurrency=200"
+      - "-c"
+      - "max_connections=50"
+      - "-c"
+      - "jit=off"
+      - "-c"
+      - "logging_collector=off"
+      - "-c"
+      - "log_destination=stderr"
+    healthcheck:
+      test: ["CMD-SHELL", "PGPASSWORD=\"$$(cat /run/secrets/db_password)\" psql -qtAX -U \"$$(cat /run/secrets/db_user)\" -d \"$$(cat /run/secrets/db_name)\" -h /var/run/postgresql -c 'SELECT 1' >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    tmpfs:
+      - /tmp:mode=1777,noexec,nosuid,nodev,size=64m
+    volumes:
+      - sockets_postgres:/var/run/postgresql
+      - ./postgres:/var/lib/postgresql:rw
+      - /etc/localtime:/etc/localtime:ro
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+  valkey:
+    image: valkey/valkey:${VALKEY_VERSION:-9-alpine}
+    container_name: immich-valkey
+    hostname: immich-valkey
+    restart: always
+    network_mode: "none"
+    user: "${APP_UID}:${APP_GID}"
+    read_only: true
+    ipc: none
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add: []
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 128M
+          pids: 32
+    mem_reservation: 32M
+    ulimits:
+      nofile:
+        soft: 1024
+        hard: 2048
+    command: ["valkey-server", "/etc/valkey/valkey.conf"]
+    healthcheck:
+      test: ["CMD", "valkey-cli", "-s", "/var/run/valkey/valkey.sock", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+    tmpfs:
+      - /tmp:mode=1777,noexec,nosuid,nodev,size=32m
+    volumes:
+      - sockets_valkey:/var/run/valkey
+      - ./valkey.conf:/etc/valkey/valkey.conf:ro
+      - /etc/localtime:/etc/localtime:ro
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+  immich:
+    image: ghcr.io/underhax/immich-server:${IMMICH_VERSION:-latest}
+    container_name: immich-server
+    hostname: immich-server
+    restart: always
+    init: true
+    user: "${APP_UID}:${APP_GID}"
+    read_only: true
+    ipc: private
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add: []
+    env_file:
+      - .env
+    environment:
+      DB_HOSTNAME: /var/run/postgresql
+      DB_DATABASE_NAME_FILE: /run/secrets/db_name
+      DB_USERNAME_FILE: /run/secrets/db_user
+      DB_PASSWORD_FILE: /run/secrets/db_password
+      REDIS_SOCKET: /var/run/valkey/valkey.sock
+    secrets:
+      - db_name
+      - db_user
+      - db_password
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 2048M
+          pids: 256
+    mem_reservation: 512M
+    ulimits:
+      nofile:
+        soft: 2048
+        hard: 4096
+    tmpfs:
+      - /tmp:mode=1777,noexec,nosuid,nodev,size=512m
+      - /run:mode=1777,noexec,nosuid,nodev,size=16m
+    volumes:
+      - sockets_postgres:/var/run/postgresql
+      - sockets_valkey:/var/run/valkey
+      - ./storage:/data:rw
+      # - /path/to/external-library:/mnt/media:ro,rslave
+      - /etc/localtime:/etc/localtime:ro
+      - ./cache:/cache
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/immich-launcher", "healthcheck"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    depends_on:
+      postgres:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+    networks:
+      - frontend_gateway
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+  # syncthing:
+  #   image: ghcr.io/underhax/syncthing:${SYNCTHING_VERSION:-latest}
+  #   container_name: immich-syncthing
+  #   hostname: immich-syncthing
+  #   restart: always
+  #   user: "${APP_UID}:${APP_GID}"
+  #   read_only: true
+  #   ipc: none
+  #   security_opt:
+  #     - no-new-privileges:true
+  #   cap_drop:
+  #     - ALL
+  #   cap_add: []
+  #   deploy:
+  #     resources:
+  #       limits:
+  #         cpus: "0.5"
+  #         memory: 256M
+  #         pids: 30
+  #   mem_reservation: 64M
+  #   ulimits:
+  #     nofile:
+  #       soft: 2048
+  #       hard: 4096
+  #   tmpfs:
+  #     - /tmp:mode=1777,noexec,nosuid,nodev,size=64m
+  #   volumes:
+  #     - ./syncthing:/var/syncthing/config:rw
+  #     - ./storage/library:/data/library:ro
+  #     - ./storage/thumbs:/data/thumbs:ro
+  #     - ./storage/profile:/data/profile:ro
+  #     - /etc/localtime:/etc/localtime:ro
+  #   environment:
+  #     - STGUIADDRESS=0.0.0.0:8384
+  #     - STHOMEDIR=/var/syncthing/config
+  #   ports:
+  #     - "${WG_HOST_IP}:${SYNCTHING_GUI_PORT}:8384"
+  #     - "${WG_HOST_IP}:${SYNCTHING_SYNC_PORT}:22000/tcp"
+  #     - "${WG_HOST_IP}:${SYNCTHING_SYNC_PORT}:22000/udp"
+  #   networks:
+  #     - syncthing
+  #   healthcheck:
+  #     test: ["CMD", "/usr/local/bin/probe"]
+  #     interval: 1m
+  #     timeout: 10s
+  #     retries: 3
+  #     start_period: 20s
+  #   logging:
+  #     driver: json-file
+  #     options:
+  #       max-size: 10m
+  #       max-file: "3"
+
+secrets:
+  db_name:
+    file: ./secrets/db_name.txt
+  db_user:
+    file: ./secrets/db_user.txt
+  db_password:
+    file: ./secrets/db_password.txt
+
+volumes:
+  sockets_postgres:
+    driver: local
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: "size=4m,mode=0700,uid=${APP_UID},gid=${APP_GID},noexec,nosuid,nodev"
+  sockets_valkey:
+    driver: local
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: "size=4m,mode=0700,uid=${APP_UID},gid=${APP_GID},noexec,nosuid,nodev"
+
+networks:
+  frontend_gateway:
+    external: true
+  # syncthing:
+  #   name: syncthing
+  #   driver: bridge
+  #   driver_opts:
+  #     com.docker.network.bridge.enable_icc: "false"
+  #     com.docker.network.driver.mtu: "1420"
